@@ -16,7 +16,7 @@ const SECCIONES = [
   { id: 'funcionamiento', titulo: 'Cómo funciona', icono: 'info' },
 ]
 const ENLACES = [
-  { titulo: 'Repositorio en GitHub', href: 'https://github.com/Elizadev21/REPO-PRUEBA-TOPICOS', icono: 'github' },
+  { titulo: 'Repositorio en GitHub', href: 'https://github.com/b-boy-serginho/sentimiento-hoteles', icono: 'github' },
   { titulo: 'Documentación de la API (Swagger)', href: '/docs', icono: 'codigo' },
   { titulo: 'Documentación de la API (ReDoc)', href: '/redoc', icono: 'libro' },
 ]
