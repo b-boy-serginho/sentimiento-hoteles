@@ -33,13 +33,13 @@ src/
     demostracion_tecnicas_nlp.py  Ejemplos paso a paso de cada técnica
   models/                 Entrenamiento y evaluación
     entrenar.py           Script de un solo comando: datos crudos -> modelos guardados
-api/                      Backend FastAPI (salud, predecir, preprocesar, métricas) y su Dockerfile
+api/                      Backend FastAPI (main.py), base de datos (bd.py), seguridad (seguridad.py) y su Dockerfile
 frontend/                 Interfaz web React + Tailwind CSS (Vite) y su Dockerfile con nginx
 tests/                    Pruebas (pytest) y scripts de verificación
 docs/                     Informe técnico (informe_tecnico.md), guía de técnicas NLP y capturas
 artefactos/               Salidas: preprocesador, matrices TF-IDF, modelo final y métricas
 resultados_nlp/           Salidas de los experimentos de NLP
-docker-compose.yml        Levanta API + frontend
+docker-compose.yml        Levanta PostgreSQL + API + frontend
 render.yaml               Despliegue en Render (Blueprint)
 requirements.txt          Dependencias
 ```
@@ -86,14 +86,54 @@ Con Docker (recomendado, también para desplegar en la nube):
 docker compose up --build
 ```
 
-- Aplicación web: `http://localhost:8081`
+- Aplicación web: `http://localhost:8081` (landing del hotel; cada habitación en
+  `/habitaciones/<nombre>`, las reservas del huésped en `/mis-reservas` y el sistema en `/sistema`)
 - API (Swagger): `http://localhost:8002/docs`
+- PostgreSQL: `localhost:5433` (usuario, contraseña y base: `hotel`)
+
+### Usuarios y base de datos
+
+La aplicación tiene dos roles, guardados en la base de datos (`api/bd.py`, tablas
+`usuarios`, `resenas`, `habitaciones` y `reservas`):
+
+| Rol | Qué puede hacer |
+|---|---|
+| **admin** | Entra al sistema de análisis (`/sistema`): analizar reseñas, ver el preprocesamiento y las métricas, y administrar usuarios, reseñas y reservas. |
+| **portal** | Se registra desde la landing (nombre, correo y contraseña), ve la landing del hotel, publica reseñas (que el modelo clasifica al guardarlas) y reserva habitaciones. |
+
+Al arrancar, la API crea las tablas y estos usuarios si no existen:
+
+| Nombre | Correo | Contraseña | Rol |
+|---|---|---|---|
+| Administrador | `admin` | `admin` | admin |
+| Joaquin Chumacero | `joaquin.chumacero@hotel.bo` | `portal123` | portal |
+| Fabiola Mendez | `fabiola.mendez@hotel.bo` | `portal123` | portal |
+| Saturnino Mamani | `saturnino.mamani@hotel.bo` | `portal123` | portal |
+
+Cada usuario portal de ejemplo tiene dos reseñas ya clasificadas y una reserva. También se
+crean dos tipos de habitación: **Suite Mirador** (650 Bs. por noche, 2 unidades) y **Doble
+Clásica** (380 Bs., 5 unidades).
+
+**Reservas.** En la página de cada habitación el huésped elige camas, desayuno, cantidad de
+huéspedes y fechas; ve el precio y la disponibilidad al momento, y confirma la reserva (debe
+iniciar sesión). El precio por noche incluye hasta 2 huéspedes; cada persona extra suma 60 Bs.
+y el desayuno 25 Bs. por persona. La API recalcula el total, no acepta fechas pasadas ni más
+de 30 noches, y rechaza la reserva (409) si todas las unidades de esa habitación ya están
+reservadas en fechas que se cruzan. El huésped puede cancelar antes de la fecha de entrada;
+el admin, cualquier reserva. Las contraseñas se
+guardan con PBKDF2-SHA256 (nunca en texto plano) y la sesión es un token firmado con
+`CLAVE_SECRETA` que dura 8 horas. La base se elige con `DATABASE_URL`: PostgreSQL en
+Docker y en Render; sin la variable, un archivo SQLite (`datos_app.db`). Para borrar los
+datos de Docker y volver a los usuarios iniciales: `docker compose down -v`.
+
+> Las credenciales `admin` / `admin` son solo para la demostración: en un sistema real
+> hay que cambiarlas.
 
 Sin Docker, en dos terminales:
 
 ```bash
 pip install -r api/requirements-docker.txt httpx pytest
-uvicorn api.main:app --port 8000
+uvicorn api.main:app --port 8000      # usa SQLite (datos_app.db) si no hay DATABASE_URL
 ```
 
 ```bash
@@ -106,18 +146,45 @@ El frontend usa **React 19** y **Tailwind CSS 4.1** (plugin `@tailwindcss/vite`;
 `frontend/src/styles.css`). Necesita Node.js 18 o superior. El diseño sigue el estilo de
 la plantilla iPortfolio (BootstrapMade): menú lateral oscuro fijo (con botón de hamburguesa
 en pantallas pequeñas) y una sola página con secciones —portada, análisis con el
-preprocesamiento paso a paso, métricas y funcionamiento—. Para usar una foto de fondo en la
-portada, colocarla en `frontend/public/portada-suite.jpg`. Desde el menú se enlaza la
-documentación de la API (`/docs` y `/redoc`), que nginx también redirige al backend.
+preprocesamiento paso a paso, métricas, funcionamiento, reseñas de huéspedes, reservas y
+usuarios—.
+Desde el menú se enlaza la documentación de la API (`/docs` y `/redoc`), que nginx también
+redirige al backend.
+
+Archivos del frontend (`frontend/src/`): `main.jsx` decide qué ve cada usuario,
+`Landing.jsx` es la landing del hotel, `Habitacion.jsx` la página para reservar cada
+habitación, `MisReservas.jsx` las reservas del huésped, `Acceso.jsx` el inicio de sesión y
+registro, `Sistema.jsx` el sistema del administrador, `Administracion.jsx` sus secciones de
+reseñas, reservas y usuarios, `api.js` la comunicación con la API y `comunes.jsx` las piezas compartidas.
 
 Pruebas: `python -m pytest`.
 
-| Método | Ruta | Descripción |
-|---|---|---|
-| GET | `/api/salud` | Estado de la API y del modelo (503 si no hay modelo) |
-| POST | `/api/predecir` | `{"texto": "..."}` → sentimiento, confianza, probabilidades y preprocesamiento |
-| POST | `/api/preprocesar` | `{"texto": "..."}` → texto normalizado, tokens, stop words eliminadas y raíces |
-| GET | `/api/metricas` | Métricas de `artefactos/metricas_modelado.json` |
+| Método | Ruta | Quién | Descripción |
+|---|---|---|---|
+| GET | `/api/salud` | público | Estado de la API y del modelo (503 si no hay modelo) |
+| POST | `/api/auth/registro` | público | Crea una cuenta portal y devuelve el token |
+| POST | `/api/auth/login` | público | `{"correo", "contrasena"}` → token y datos del usuario |
+| GET | `/api/auth/yo` | con sesión | Usuario de la sesión |
+| GET | `/api/resenas/recientes` | público | Últimas 6 reseñas clasificadas (para la landing) |
+| POST | `/api/resenas` | con sesión | Publica una reseña; el modelo la clasifica y se guarda |
+| GET | `/api/resenas/mias` | con sesión | Reseñas del usuario |
+| GET | `/api/habitaciones` | público | Habitaciones con precio, fotos, opciones y especificaciones |
+| GET | `/api/habitaciones/{slug}` | público | Detalle de una habitación y sus tarifas |
+| GET | `/api/habitaciones/{slug}/disponibilidad` | público | `?entrada=AAAA-MM-DD&salida=AAAA-MM-DD` → disponible, unidades libres y noches |
+| POST | `/api/reservas` | con sesión | Reserva una habitación; la API calcula el total |
+| GET | `/api/reservas/mias` | con sesión | Reservas del usuario |
+| POST | `/api/reservas/{id}/cancelar` | dueño o admin | Cancela una reserva antes de su fecha de entrada |
+| POST | `/api/predecir` | admin | `{"texto": "..."}` → sentimiento, confianza, probabilidades y preprocesamiento |
+| POST | `/api/preprocesar` | admin | `{"texto": "..."}` → texto normalizado, tokens, stop words eliminadas y raíces |
+| GET | `/api/metricas` | admin | Métricas de `artefactos/metricas_modelado.json` |
+| GET | `/api/admin/usuarios` | admin | Usuarios con su cantidad de reseñas |
+| PATCH / DELETE | `/api/admin/usuarios/{id}` | admin | Activar o desactivar / eliminar un usuario |
+| GET | `/api/admin/resenas` | admin | Todas las reseñas con su autor y un resumen por sentimiento |
+| DELETE | `/api/admin/resenas/{id}` | admin | Eliminar una reseña |
+| GET | `/api/admin/reservas` | admin | Todas las reservas con su huésped y un resumen (ingresos, noches) |
+
+Las rutas con sesión piden la cabecera `Authorization: Bearer <token>` (en `/docs`, botón
+**Authorize**). Sin sesión responden **401**; un usuario portal en una ruta de admin, **403**.
 
 Errores: texto vacío, solo signos o números, más de 5000 caracteres o JSON sin el
 campo `texto` responden **422** con un mensaje en español en `detail`; si el modelo
@@ -130,16 +197,19 @@ frontend usa `BACKEND_URL` para saber dónde está la API.
 
 ### Despliegue en Render
 
-`render.yaml` describe los dos servicios (plan gratuito):
+`render.yaml` describe la base PostgreSQL y los dos servicios (plan gratuito):
 
 1. En [render.com](https://render.com): **New → Blueprint** y elegir este repositorio.
-2. Render construye `sentimiento-hotel-api` y `sentimiento-hotel-web` con sus Dockerfile.
+2. Render crea la base `sentimiento-hotel-db` y construye `sentimiento-hotel-api` y
+   `sentimiento-hotel-web` con sus Dockerfile. La API recibe `DATABASE_URL` de la base y
+   una `CLAVE_SECRETA` aleatoria.
 3. Abrir la URL del frontend (`https://sentimiento-hotel-web.onrender.com`).
 
 Si Render asigna a la API otra URL porque el nombre ya estaba en uso, hay que
 actualizar `BACKEND_URL` del frontend (en `render.yaml` o en el panel). En el plan
 gratuito los servicios se duermen tras 15 minutos sin uso; la primera visita tarda
-entre 30 y 60 segundos.
+entre 30 y 60 segundos. La base PostgreSQL gratuita expira a los 30 días: hay que
+recrearla (los usuarios iniciales se vuelven a crear solos al arrancar la API).
 
 ## Decisiones de preprocesamiento
 

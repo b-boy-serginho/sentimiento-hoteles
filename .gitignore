@@ -22,3 +22,6 @@ Thumbs.db
 node_modules/
 dist/
 .pytest_cache/
+
+# Base de datos local (SQLite) de la API
+datos_app.db

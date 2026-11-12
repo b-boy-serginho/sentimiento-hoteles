@@ -2,22 +2,11 @@
 
     python -m pytest tests
 """
-import sys
-from pathlib import Path
-
 import pytest
-from fastapi.testclient import TestClient
 
-RAIZ = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(RAIZ))
+from api import main
 
-from api import main  # noqa: E402
-
-
-@pytest.fixture()
-def cliente():
-    with TestClient(main.app) as c:
-        yield c
+# Los fixtures "cliente" (sesión de admin) y "anonimo" están en tests/conftest.py.
 
 
 def test_salud(cliente):

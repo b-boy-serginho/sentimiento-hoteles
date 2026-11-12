@@ -18,7 +18,7 @@ RUN pip install -r requirements-docker.txt
 COPY src/__init__.py src/
 COPY src/nlp/__init__.py src/nlp/preprocesamiento.py src/nlp/
 COPY artefactos/modelo_final.joblib artefactos/metricas_modelado.json artefactos/
-COPY api/__init__.py api/main.py api/
+COPY api/*.py api/
 
 RUN useradd --create-home appuser
 USER appuser

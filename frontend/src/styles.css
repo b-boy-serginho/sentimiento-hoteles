@@ -17,7 +17,11 @@
   --font-sans: "Open Sans", ui-sans-serif, system-ui, sans-serif;
   --font-titulo: "Raleway", ui-sans-serif, system-ui, sans-serif;
   --font-menu: "Poppins", ui-sans-serif, system-ui, sans-serif;
+  --animate-entrar-derecha: entrar-derecha 0.25s ease-out;
 }
+
+/* Menú lateral del celular */
+@keyframes entrar-derecha { from { transform: translateX(100%); } }
 
 html { scroll-behavior: smooth; }
 
