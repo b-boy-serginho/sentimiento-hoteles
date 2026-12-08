@@ -5,6 +5,7 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import Acceso from './Acceso'
+import Asistente from './Asistente'
 import Habitacion from './Habitacion'
 import Landing, { Navegacion, Pie } from './Landing'
 import MisReservas from './MisReservas'
@@ -83,6 +84,7 @@ function Raiz() {
           <Pie onIr={ir} />
         </div>
       ) : <Landing {...navegacion} />}
+      <Asistente sesion={sesion} onAcceso={setAcceso} onIr={ir} />
       {acceso && <Acceso modo={acceso} onCambiarModo={setAcceso} onCerrar={() => setAcceso(null)} onSesion={alIniciarSesion} />}
     </>
   )

@@ -32,6 +32,12 @@ services:
     environment:
       DATABASE_URL: postgresql://hotel:hotel@db:5432/hotel
       CLAVE_SECRETA: cambia-esta-clave-en-produccion
+    # Agente (proyecto final): ANTHROPIC_API_KEY se lee de .env (ver .env.example).
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - ./registros:/app/registros   # registro de ejecuciones del agente (agente.jsonl)
     depends_on:
       db:
         condition: service_healthy

@@ -25,3 +25,7 @@ dist/
 
 # Base de datos local (SQLite) de la API
 datos_app.db
+
+# Llave de Claude y registros del agente (proyecto final)
+.env
+registros/
