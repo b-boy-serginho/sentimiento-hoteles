@@ -34,11 +34,16 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.docs import get_redoc_html
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from typing import Literal
+
 from pydantic import BaseModel, Field, StrictStr, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from api import bd, seguridad
+from api.agente import AgenteHotel, ServicioNoDisponible, ServiciosHotel, Turno, crear_cliente
+from api.agente import registro as registros_agente
+from api.agente.servicios import DatoInvalido
 from api.bd import Habitacion, ResenaHuesped, Reserva, Usuario
 from src.nlp.preprocesamiento import normalizar, pasos
 
@@ -527,3 +532,68 @@ def listar_reservas(_: Usuario = Depends(solo_admin), sesion: Session = Depends(
                         "ingresos": sum(r["total"] for r in confirmadas),
                         "noches": sum(r["noches"] for r in confirmadas)},
             "reservas": reservas}
+
+
+# --- Agente de atención al huésped (proyecto final) ------------------------------
+# El agente vive en api/agente/. Aquí solo se le entregan los servicios del hotel
+# (el MISMO `clasificar` que usa /api/predecir) y se expone en /api/agente.
+
+class TurnoConversacion(BaseModel):
+    rol: Literal["huesped", "asistente"]
+    contenido: StrictStr = Field(min_length=1, max_length=2000)
+
+
+class MensajeAgente(BaseModel):
+    mensaje: StrictStr = Field(min_length=1, max_length=1000,
+                               examples=["La habitación estaba sucia y el aire acondicionado no funcionaba."])
+    historial: list[TurnoConversacion] = Field(default_factory=list, max_length=20)
+
+
+def servicios_hotel(sesion: Session) -> ServiciosHotel:
+    """Adapta los servicios de la API para usarlos como herramientas del agente."""
+    def clasificar_servicio(texto: str) -> dict:
+        try:
+            return clasificar(texto)
+        except HTTPException as error:              # 503: el modelo no está disponible
+            raise ServicioNoDisponible(error.detail) from error
+
+    def listar() -> list[dict]:
+        return [habitacion_publica(h) for h in
+                sesion.scalars(select(Habitacion).order_by(Habitacion.precio_noche.desc()))]
+
+    def consultar(slug: str, entrada: str, salida: str) -> dict:
+        try:
+            habitacion = _habitacion_o_404(slug, sesion)
+            desde, hasta = date.fromisoformat(entrada), date.fromisoformat(salida)
+            noches = _validar_fechas(desde, hasta)
+        except HTTPException as error:
+            raise DatoInvalido(error.detail) from error
+        libres = _libres(habitacion, desde, hasta, sesion)
+        return {"nombre": habitacion.nombre, "disponible": libres > 0, "libres": max(libres, 0),
+                "noches": noches, "precio_noche": habitacion.precio_noche}
+
+    return ServiciosHotel(clasificar=clasificar_servicio, listar_habitaciones=listar, disponibilidad=consultar)
+
+
+def cliente_agente():
+    """Cliente de Claude para una petición (None si falta ANTHROPIC_API_KEY). Las pruebas lo reemplazan."""
+    return crear_cliente()
+
+
+@app.post("/api/agente", summary="Conversar con el asistente del hotel (usuario con sesión)",
+          responses={**_SIN_PERMISO, 422: {"description": "Mensaje vacío o demasiado largo"},
+                     503: {"description": "El asistente no está configurado"}})
+def conversar_con_agente(datos: MensajeAgente, usuario: Usuario = Depends(usuario_actual),
+                         sesion: Session = Depends(bd.obtener_sesion), cliente=Depends(cliente_agente)):
+    """El agente decide si pide información, consulta una herramienta (el clasificador de sentimiento,
+    habitaciones o disponibilidad) o responde. Devuelve la respuesta y el registro de la ejecución."""
+    if cliente is None:
+        raise HTTPException(status_code=503, detail="El asistente no está configurado (falta ANTHROPIC_API_KEY).")
+    agente = AgenteHotel(cliente, servicios_hotel(sesion))
+    historial = [Turno(t.rol, t.contenido) for t in datos.historial]
+    return agente.responder(datos.mensaje, historial, usuario_id=usuario.id)
+
+
+@app.get("/api/agente/registros", summary="Últimas ejecuciones del asistente (admin)", responses=_SIN_PERMISO)
+def registros_del_agente(_: Usuario = Depends(solo_admin)):
+    return registros_agente.leer_ultimos(50)

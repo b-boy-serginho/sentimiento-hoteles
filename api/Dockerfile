@@ -19,8 +19,11 @@ COPY src/__init__.py src/
 COPY src/nlp/__init__.py src/nlp/preprocesamiento.py src/nlp/
 COPY artefactos/modelo_final.joblib artefactos/metricas_modelado.json artefactos/
 COPY api/*.py api/
+COPY api/agente/*.py api/agente/
 
-RUN useradd --create-home appuser
+# registros/: aquí escribe el agente su registro de ejecuciones (api/agente/registro.py).
+RUN useradd --create-home appuser \
+    && mkdir -p /app/registros && chown appuser /app/registros
 USER appuser
 
 EXPOSE 8000

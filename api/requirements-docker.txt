@@ -11,3 +11,5 @@ uvicorn==0.34.2
 pydantic==2.14.2
 sqlalchemy==2.0.44
 psycopg[binary]==3.2.10
+# Agente del proyecto final (cliente oficial de Claude)
+anthropic==2.17.0

@@ -259,3 +259,37 @@ validación cruzada y 0,686 en prueba (neutro 0,37).
 Artefactos generados por el notebook o el script:
 - `artefactos/modelo_final.joblib`: pipeline completo (preprocesamiento + modelo), listo para `modelo.predict([texto])`.
 - `artefactos/metricas_modelado.json` y `artefactos/tabla_comparativa_modelos.csv`: métricas para el backend y el informe.
+
+## Proyecto final: agente de atención al huésped
+
+Sobre la aplicación del primer parcial (versión base `581c600`) se agregó un **agente de IA** que atiende
+los mensajes de los huéspedes desde el botón **Asistente** de la web. El agente usa el clasificador de
+sentimiento como herramienta y el sentimiento que devuelve define el tono de la respuesta. También puede
+consultar las habitaciones y su disponibilidad. Patrones: **Router y especialistas**, **Tool use** y
+**Prompt chaining**. El informe con el diagrama, la justificación y la matriz de pruebas está en
+[`docs/informe_agente.md`](docs/informe_agente.md).
+
+```
+api/agente/
+  agente.py          Orquestador: valida, enruta, delega y registra
+  enrutador.py       Patrón 7: identifica la intención (resena | reservas | fuera_de_alcance)
+  especialistas.py   Reseñas (patrones 1 + 4) y reservas (patrón 1)
+  herramientas.py    Patrón 1: catálogo, bucle de herramientas, tope de llamadas
+  servicios.py       Adaptador de los servicios del hotel (clasificador, habitaciones)
+  registro.py        Registro JSONL de cada ejecución
+  cliente.py         Cliente mínimo de Claude
+  demostracion.py    Ejecuta los casos del informe con Claude real
+docs/evidencias/     Matriz de pruebas y registros de la última demostración
+```
+
+Configuración y ejecución:
+
+```bash
+cp .env.example .env        # pegar la llave en ANTHROPIC_API_KEY
+docker compose up --build   # web: http://localhost:8081 → iniciar sesión → botón «Asistente»
+```
+
+- `POST /api/agente` (usuario con sesión): `{"mensaje": "...", "historial": [{"rol": "huesped", "contenido": "..."}]}`.
+- `GET /api/agente/registros` (admin): últimas ejecuciones. El registro completo queda en `registros/agente.jsonl`.
+- Pruebas sin red ni llave: `python -m pytest tests/test_agente.py`.
+- Casos con Claude real: `docker compose run --rm -v "$PWD/docs:/app/docs" api python -m api.agente.demostracion`.
